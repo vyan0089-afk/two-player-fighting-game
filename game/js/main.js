@@ -40,8 +40,8 @@ function runSelfTest() {
     const s = test.stats;
     const ok = s.hits > 0 && s.roundsEnded >= 1;
     const report = ok
-      ? `SELFTEST OK frames=${frames} hits=${s.hits} blocks=${s.blocks} projectiles=${s.projectiles} rounds=${s.roundsEnded}`
-      : `SELFTEST FAIL frames=${frames} hits=${s.hits} blocks=${s.blocks} projectiles=${s.projectiles} rounds=${s.roundsEnded}`;
+      ? `SELFTEST OK frames=${frames} hits=${s.hits} blocks=${s.blocks} projectiles=${s.projectiles} throws=${s.throws} maxCombo=${s.maxCombo} rounds=${s.roundsEnded}`
+      : `SELFTEST FAIL frames=${frames} hits=${s.hits} blocks=${s.blocks} projectiles=${s.projectiles} throws=${s.throws} maxCombo=${s.maxCombo} rounds=${s.roundsEnded}`;
     status.textContent = report;
     document.title = report;
   } catch (err) {

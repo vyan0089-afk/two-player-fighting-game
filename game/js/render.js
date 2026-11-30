@@ -5,6 +5,9 @@
 // with flame hair and a headband, Sinta is slim and ice-blue with long hair
 // and a skirt. Their colours and silhouettes are different at a glance.
 import { GROUND_Y } from './game.js';
+import { arcadeText } from './font.js';
+import { Fighter } from './fighter.js';
+import { FIGHTER_DEFS, ROSTER } from './moves.js';
 
 /** The clickable speaker icon's box, in canvas coordinates (see main.js). */
 export const SPEAKER_RECT = { x: 912, y: 498, w: 40, h: 34 };
@@ -187,6 +190,14 @@ function computePose(f, t) {
       p.backHand = { x: dir * 36, y: shoulderY + 34 };
       p.frontElbow = { x: dir * 14, y: shoulderY + 16 };
       p.backElbow = { x: dir * 14, y: shoulderY + 30 };
+    } else if (a === 'throw') {
+      // The grab: both arms reach straight forward, body leaning in.
+      const q = Math.min(1, f.stateT / 6);
+      p.frontHand = { x: dir * (20 + q * 26), y: shoulderY + 14 };
+      p.backHand = { x: dir * (18 + q * 24), y: shoulderY + 28 };
+      p.frontElbow = { x: dir * (10 + q * 10), y: shoulderY + 12 };
+      p.backElbow = { x: dir * (8 + q * 10), y: shoulderY + 24 };
+      p.lean = dir * 0.1;
     } else if (a === 'jumpKick') {
       // Dive kick: front leg driven straight out, arms swept back.
       p.frontKnee = { x: dir * 28, y: hipY + 2 };
@@ -254,7 +265,7 @@ export function drawFighter(ctx, f, t) {
   const dir = f.facing;
   const out = def.outline;
   const skinTone = def.skinTone;
-  const wide = def.id === 'raka';
+  const wide = def.build === 'broad';
 
   // Ground shadow.
   ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
@@ -306,8 +317,9 @@ export function drawFighter(ctx, f, t) {
   ctx.lineTo(0, pose.shoulderY + 16);
   ctx.closePath();
   ctx.fill();
-  // Chest emblem: a two-tone flame for Raka, a six-arm snowflake for Sinta.
-  if (def.id === 'raka') {
+  // Chest emblem: a two-tone flame, a six-arm snowflake, a mountain peak
+  // or a lightning bolt, by the fighter's emblem shape.
+  if (def.emblemShape === 'flame') {
     ctx.fillStyle = def.emblem;
     ctx.beginPath();
     ctx.moveTo(0, pose.shoulderY + 24);
@@ -325,7 +337,7 @@ export function drawFighter(ctx, f, t) {
     ctx.quadraticCurveTo(0, pose.shoulderY + 40, -2, pose.shoulderY + 38);
     ctx.quadraticCurveTo(-4, pose.shoulderY + 35, 0, pose.shoulderY + 30);
     ctx.fill();
-  } else {
+  } else if (def.emblemShape === 'snow') {
     ctx.strokeStyle = def.emblem;
     ctx.lineWidth = 2;
     for (let s = 0; s < 6; s += 1) {
@@ -348,6 +360,41 @@ export function drawFighter(ctx, f, t) {
     ctx.beginPath();
     ctx.arc(0, pose.shoulderY + 32, 1.8, 0, Math.PI * 2);
     ctx.fill();
+  } else if (def.emblemShape === 'peak') {
+    // A mountain peak: a dark triangle with a snow cap.
+    ctx.fillStyle = def.emblem;
+    ctx.beginPath();
+    ctx.moveTo(0, pose.shoulderY + 22);
+    ctx.lineTo(9, pose.shoulderY + 40);
+    ctx.lineTo(-9, pose.shoulderY + 40);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = def.skinDark;
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.moveTo(0, pose.shoulderY + 22);
+    ctx.lineTo(4, pose.shoulderY + 29);
+    ctx.lineTo(-4, pose.shoulderY + 29);
+    ctx.closePath();
+    ctx.fill();
+  } else if (def.emblemShape === 'bolt') {
+    // A lightning bolt: a jagged polygon in the emblem colour.
+    ctx.fillStyle = def.emblem;
+    ctx.beginPath();
+    ctx.moveTo(2, pose.shoulderY + 22);
+    ctx.lineTo(-5, pose.shoulderY + 33);
+    ctx.lineTo(-1, pose.shoulderY + 33);
+    ctx.lineTo(-4, pose.shoulderY + 41);
+    ctx.lineTo(5, pose.shoulderY + 30);
+    ctx.lineTo(1, pose.shoulderY + 30);
+    ctx.lineTo(6, pose.shoulderY + 22);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = def.skinDark;
+    ctx.lineWidth = 1;
+    ctx.stroke();
   }
   // Sash belt: shaded band, a knot at the front, two hanging ends.
   const sashGrad = ctx.createLinearGradient(0, pose.hipY - 6, 0, pose.hipY + 1);
@@ -369,7 +416,7 @@ export function drawFighter(ctx, f, t) {
   ctx.fillRect(knotX - 2, pose.hipY + 1, 4, 9 + Math.sin(t * 0.1) * 1.5);
   ctx.fillRect(knotX + 3, pose.hipY + 1, 3, 7);
   // Sinta's skirt flare over her leggings, with pleats and a lit hem.
-  if (def.id === 'sinta') {
+  if (def.skirt) {
     ctx.fillStyle = def.pants;
     ctx.beginPath();
     ctx.moveTo(-torsoW / 2, pose.hipY - 4);
@@ -400,7 +447,7 @@ export function drawFighter(ctx, f, t) {
   // Special glow at the palms while charging a projectile.
   if (f.state === 'attack' && f.attack === 'special') {
     const glow = ctx.createRadialGradient(dir * 40, pose.shoulderY + 27, 2, dir * 40, pose.shoulderY + 27, 20);
-    glow.addColorStop(0, def.id === 'raka' ? 'rgba(255, 190, 80, 0.95)' : 'rgba(150, 225, 255, 0.95)');
+    glow.addColorStop(0, def.projColor);
     glow.addColorStop(1, 'rgba(255, 255, 255, 0)');
     ctx.fillStyle = glow;
     ctx.beginPath();
@@ -408,9 +455,9 @@ export function drawFighter(ctx, f, t) {
     ctx.fill();
   }
 
-  // Hair behind the head (Sinta's long hair flows down her back).
+  // Hair behind the head (a ponytail's long hair flows down the back).
   const sway = Math.sin(t * 0.12 + f.x) * 5;
-  if (def.id === 'sinta') {
+  if (def.hairStyle === 'ponytail') {
     ctx.fillStyle = def.hair;
     ctx.beginPath();
     ctx.moveTo(-dir * 4, headY - headR + 2);
@@ -471,8 +518,8 @@ export function drawFighter(ctx, f, t) {
   ctx.beginPath();
   ctx.arc(dir * 4 + 2.8, headY - 2, 0.9, 0, Math.PI * 2);
   ctx.fill();
-  // Sinta's eyelashes on the outer corner of each eye.
-  if (def.id === 'sinta') {
+  // Eyelashes on the outer corner of each eye, for the ponytail fighter.
+  if (def.hairStyle === 'ponytail') {
     ctx.strokeStyle = '#1a1025';
     ctx.lineWidth = 1.4;
     ctx.beginPath();
@@ -482,13 +529,13 @@ export function drawFighter(ctx, f, t) {
     ctx.lineTo(dir * 4 + 7.5, headY - 5.5);
     ctx.stroke();
   }
-  // Eyebrows, angled: determined for Raka, arched for Sinta.
-  ctx.strokeStyle = def.id === 'raka' ? '#3d1503' : '#0d3d66';
+  // Eyebrows, angled: determined for the broad fighters, arched for the slim.
+  ctx.strokeStyle = def.browColor;
   ctx.lineWidth = 2;
   ctx.beginPath();
   ctx.moveTo(dir * 4 - 6, headY - 7);
-  ctx.lineTo(dir * 4 - 1, headY - (def.id === 'raka' ? 9 : 8));
-  ctx.moveTo(dir * 4 + 1, headY - (def.id === 'raka' ? 9 : 8));
+  ctx.lineTo(dir * 4 - 1, headY - (def.build === 'broad' ? 9 : 8));
+  ctx.moveTo(dir * 4 + 1, headY - (def.build === 'broad' ? 9 : 8));
   ctx.lineTo(dir * 4 + 6, headY - 7);
   ctx.stroke();
   // Mouth: a firm line, or an open shout with teeth while attacking.
@@ -508,7 +555,7 @@ export function drawFighter(ctx, f, t) {
   }
 
   // Hair on top of the head, shaded with a light tip on every spike.
-  if (def.id === 'raka') {
+  if (def.hairStyle === 'crest') {
     // Flame crest: five spikes of hair, ember orange shading to gold tips.
     for (let i = -2; i <= 2; i += 1) {
       const spikeH = 12 + (2 - Math.abs(i)) * 5;
@@ -560,7 +607,7 @@ export function drawFighter(ctx, f, t) {
     ctx.moveTo(-dir * headR, headY - headR + 8);
     ctx.quadraticCurveTo(-dir * (headR + 14), headY - headR + 13 + tailSway, -dir * (headR + 24), headY - headR + 21 + tailSway);
     ctx.stroke();
-  } else {
+  } else if (def.hairStyle === 'ponytail') {
     // Ice hair: a shaded cap over the crown, strand-lined bangs, and a
     // layered ponytail with a highlight strand and a tie band.
     const capGrad = ctx.createLinearGradient(0, headY - headR - 4, 0, headY + 2);
@@ -614,6 +661,64 @@ export function drawFighter(ctx, f, t) {
     ctx.stroke();
     ctx.globalAlpha = 1;
     blob(ctx, -dir * 8, headY - headR + 4, 3.5, '#ffffff', out);
+  } else if (def.hairStyle === 'topknot') {
+    // A topknot: a dark bun on the crown with three short spikes at the
+    // front, shaded like the crest but lower and heavier.
+    ctx.fillStyle = def.hairDark;
+    ctx.beginPath();
+    ctx.arc(0, headY - headR - 4, 7, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = out;
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+    ctx.fillStyle = def.hairLight;
+    ctx.beginPath();
+    ctx.arc(-2, headY - headR - 6, 3, 0, Math.PI * 2);
+    ctx.fill();
+    for (let i = -1; i <= 1; i += 1) {
+      const spikeGrad = ctx.createLinearGradient(0, headY - headR - 8, 0, headY - headR + 5);
+      spikeGrad.addColorStop(0, def.hairLight);
+      spikeGrad.addColorStop(1, def.hair);
+      ctx.fillStyle = spikeGrad;
+      ctx.beginPath();
+      ctx.moveTo(i * 7 - 4, headY - headR + 5);
+      ctx.lineTo(i * 7 + dir * 2, headY - headR - 8);
+      ctx.lineTo(i * 7 + 4, headY - headR + 5);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = out;
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    }
+  } else if (def.hairStyle === 'spiky') {
+    // Swept-back spikes: five lean spikes combed toward the back, with a
+    // bright edge on each tip.
+    for (let i = -2; i <= 2; i += 1) {
+      const spikeH = 10 + (2 - Math.abs(i)) * 4;
+      const spikeGrad = ctx.createLinearGradient(0, headY - headR - spikeH, 0, headY - headR + 5);
+      spikeGrad.addColorStop(0, def.hairLight);
+      spikeGrad.addColorStop(1, def.hair);
+      ctx.fillStyle = spikeGrad;
+      ctx.beginPath();
+      ctx.moveTo(i * 6 - 4, headY - headR + 5);
+      ctx.lineTo(i * 6 - dir * 6, headY - headR - spikeH);
+      ctx.lineTo(i * 6 + 4, headY - headR + 5);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = out;
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    }
+    ctx.strokeStyle = def.hairLight;
+    ctx.globalAlpha = 0.8;
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(-8, headY - headR - 4);
+    ctx.lineTo(-2, headY - headR - 10);
+    ctx.moveTo(2, headY - headR - 8);
+    ctx.lineTo(8, headY - headR - 3);
+    ctx.stroke();
+    ctx.globalAlpha = 1;
   }
   ctx.restore();
 
@@ -665,7 +770,7 @@ function drawDownFighter(ctx, f, t) {
   blob(ctx, -4, 3, 6.5, def.skinTone, out);
   // Head with hair spread on the planks, eyes closed.
   blob(ctx, -44, -6, 13, def.skinTone, out);
-  if (def.id === 'raka') {
+  if (def.hairStyle === 'crest') {
     ctx.fillStyle = def.hair;
     for (let i = -1; i <= 1; i += 1) {
       ctx.beginPath();
@@ -681,6 +786,30 @@ function drawDownFighter(ctx, f, t) {
     ctx.moveTo(-50, -18);
     ctx.lineTo(-46, -24);
     ctx.stroke();
+  } else if (def.hairStyle === 'topknot') {
+    ctx.fillStyle = def.hairDark;
+    ctx.beginPath();
+    ctx.arc(-48, -18, 7, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = def.hair;
+    for (let i = -1; i <= 1; i += 1) {
+      ctx.beginPath();
+      ctx.moveTo(-52 + i * 7, -14);
+      ctx.lineTo(-48 + i * 7, -22);
+      ctx.lineTo(-42 + i * 7, -14);
+      ctx.closePath();
+      ctx.fill();
+    }
+  } else if (def.hairStyle === 'spiky') {
+    ctx.fillStyle = def.hair;
+    for (let i = -2; i <= 2; i += 1) {
+      ctx.beginPath();
+      ctx.moveTo(-54 + i * 6, -12);
+      ctx.lineTo(-58 + i * 6, -24);
+      ctx.lineTo(-48 + i * 6, -12);
+      ctx.closePath();
+      ctx.fill();
+    }
   } else {
     ctx.fillStyle = def.hair;
     ctx.beginPath();
@@ -701,7 +830,7 @@ function drawDownFighter(ctx, f, t) {
   ctx.moveTo(-40, -8);
   ctx.lineTo(-35, -8);
   ctx.stroke();
-  if (def.id === 'sinta') {
+  if (def.hairStyle === 'ponytail') {
     ctx.lineWidth = 1.4;
     ctx.beginPath();
     ctx.moveTo(-49, -8);
@@ -777,20 +906,18 @@ export function drawHUD(ctx, game) {
   const [a, b] = game.fighters;
   bar(ctx, 36, 26, 380, 22, a, false);
   bar(ctx, 960 - 36 - 380, 26, 380, 22, b, true);
-  // Names.
-  ctx.font = 'bold 17px system-ui, sans-serif';
-  ctx.textAlign = 'left';
-  ctx.fillStyle = '#ffd23e';
-  ctx.fillText(`${a.def.name}  ·  ${a.def.title}`, 36, 68);
-  ctx.textAlign = 'right';
-  ctx.fillStyle = '#9fe4ff';
-  ctx.fillText(`${b.def.name}  ·  ${b.def.title}`, 960 - 36, 68);
+  // Names, in the arcade display type: warm gradient for P1, cool for P2.
+  arcadeText(ctx, a.def.name, 36, 68, 20, { align: 'left' });
+  arcadeText(ctx, b.def.name, 960 - 36, 68, 20, {
+    align: 'right',
+    stops: [[0, '#eafaff'], [0.45, '#9fe4ff'], [1, '#37c8f5']],
+  });
   // Round pips: first to two.
   for (let i = 0; i < 2; i += 1) {
     pip(ctx, 52 + i * 22, 84, i < a.roundsWon, '#ff7a2a');
     pip(ctx, 960 - 52 - i * 22, 84, i < b.roundsWon, '#37c8f5');
   }
-  // Timer.
+  // Timer, in the arcade display type.
   ctx.fillStyle = '#1a0f2e';
   ctx.beginPath();
   ctx.arc(480, 44, 26, 0, Math.PI * 2);
@@ -798,10 +925,7 @@ export function drawHUD(ctx, game) {
   ctx.strokeStyle = '#ffd23e';
   ctx.lineWidth = 3;
   ctx.stroke();
-  ctx.fillStyle = '#ffffff';
-  ctx.font = 'bold 26px system-ui, sans-serif';
-  ctx.textAlign = 'center';
-  ctx.fillText(String(game.timerSeconds), 480, 53);
+  arcadeText(ctx, String(game.timerSeconds), 480, 54, 30);
   // Meter bars.
   meter(ctx, 36, 96, 200, 8, a);
   meter(ctx, 960 - 36 - 200, 96, 200, 8, b);
@@ -813,6 +937,109 @@ export function drawHUD(ctx, game) {
   ctx.fillStyle = '#a8e4ff';
   ctx.fillText("SPECIAL [']", 960 - 36, 116);
   drawSpeaker(ctx, game.sounds.muted, game.sounds.volume);
+}
+
+/**
+ * The combo counter: a big arcade "N HITS" on the side of the fighter
+ * landing the chain, while the window is still open.
+ */
+export function drawCombo(ctx, game) {
+  for (let i = 0; i < 2; i += 1) {
+    const c = game.combos[i];
+    if (c.count < 2 || c.timer <= 0) continue;
+    const x = i === 0 ? 150 : 810;
+    ctx.globalAlpha = Math.min(1, c.timer / 15);
+    arcadeText(ctx, `${c.count} HITS`, x, 152, 34);
+    ctx.globalAlpha = 1;
+  }
+}
+
+/**
+ * The character-select screen: four portrait panels across the stage, P1
+ * and P2 cursors, a lock-in stamp each, and three stat bars per fighter
+ * (power, speed, reach) read straight from the move table.
+ */
+export function drawSelect(ctx, game, t) {
+  const s = game.select;
+  ctx.fillStyle = 'rgba(10, 4, 20, 0.55)';
+  ctx.fillRect(0, 0, 960, 540);
+  arcadeText(ctx, 'CHOOSE YOUR FIGHTER', 480, 66, 40);
+  ctx.font = '16px system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#ffd9a0';
+  ctx.fillText('P1: A / D to move, F to lock in    ·    P2: ← / → to move, K to lock in', 480, 94);
+  const panelW = 210;
+  const gap = 20;
+  const x0 = (960 - (panelW * 4 + gap * 3)) / 2;
+  ROSTER.forEach((id, i) => {
+    const def = FIGHTER_DEFS[id];
+    const x = x0 + i * (panelW + gap);
+    const y = 116;
+    const h = 304;
+    // Panel.
+    ctx.fillStyle = 'rgba(20, 9, 31, 0.88)';
+    ctx.fillRect(x, y, panelW, h);
+    ctx.strokeStyle = '#5a3a6e';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(x, y, panelW, h);
+    // Portrait: the fighter's own sprite, scaled down, feet on the panel floor.
+    const temp = new Fighter(def, 0, 1);
+    temp.state = 'idle';
+    temp.stateT = t;
+    ctx.save();
+    ctx.translate(x + panelW / 2, -72);
+    ctx.scale(0.8, 0.8);
+    drawFighter(ctx, temp, t);
+    ctx.restore();
+    // Name and title.
+    arcadeText(ctx, def.name, x + panelW / 2, 322, 22);
+    ctx.font = '13px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#ffd9a0';
+    ctx.fillText(def.title, x + panelW / 2, 344);
+    // Stat bars: power from the heavy's damage, speed from the walk speed,
+    // reach from the heavy's range.
+    const heavy = def.overrides.heavy || {};
+    statBar(ctx, x + 16, 356, panelW - 32, 'PWR', ((heavy.damage || 13) - 10) / 7);
+    statBar(ctx, x + 16, 370, panelW - 32, 'SPD', (def.walkSpeed - 2.8) / 1.5);
+    statBar(ctx, x + 16, 384, panelW - 32, 'RNG', ((heavy.range || 92) - 80) / 22);
+    // Cursor frames and tags.
+    if (s.p1 === i) {
+      ctx.strokeStyle = '#ff7a2a';
+      ctx.lineWidth = 4;
+      ctx.strokeRect(x + 3, y + 3, panelW - 6, h - 6);
+      arcadeText(ctx, 'P1', x + panelW / 2, y + 30, 16);
+    }
+    if (s.p2 === i) {
+      ctx.strokeStyle = '#37c8f5';
+      ctx.lineWidth = 4;
+      ctx.strokeRect(x + 7, y + 7, panelW - 14, h - 14);
+      arcadeText(ctx, 'P2', x + panelW / 2, y + 52, 16);
+    }
+    // Lock-in stamp along the panel's foot.
+    const locked = (s.p1 === i && s.p1Lock) || (s.p2 === i && s.p2Lock);
+    if (locked) {
+      const who = (s.p1 === i && s.p1Lock) && (s.p2 === i && s.p2Lock) ? 'P1 + P2 LOCKED' : s.p1 === i && s.p1Lock ? 'P1 LOCKED' : 'P2 LOCKED';
+      arcadeText(ctx, who, x + panelW / 2, 412, 15);
+    }
+  });
+  ctx.font = '15px system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#ffffff';
+  ctx.fillText(s.vsCpu ? 'Player 1 picks — the CPU picks after you lock in' : 'Both players lock in to start the match', 480, 452);
+}
+
+/** One select-screen stat bar: a label and a filled bar for a 0..1 value. */
+function statBar(ctx, x, y, w, label, value) {
+  const v = Math.max(0.08, Math.min(1, value));
+  ctx.font = 'bold 11px system-ui, sans-serif';
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#ffd9a0';
+  ctx.fillText(label, x, y + 8);
+  ctx.fillStyle = '#2a1540';
+  ctx.fillRect(x + 34, y, w - 34, 8);
+  ctx.fillStyle = '#ffd23e';
+  ctx.fillRect(x + 34, y, (w - 34) * v, 8);
 }
 
 /** One health bar: dark frame, red lag where damage just landed, live bar. */

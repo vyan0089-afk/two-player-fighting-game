@@ -66,12 +66,14 @@ export class CpuBrain {
       return out;
     }
     // In range: pick a move. Heavy is rare because it is slow; the special
-    // only fires when the meter can pay for it.
+    // only fires when the meter can pay for it; the throw only up close,
+    // where it beats a block.
     const options = [
       { value: 'jab', weight: 40 },
       { value: 'medium', weight: 34 },
       { value: 'heavy', weight: 14 },
       { value: 'special', weight: me.meter >= 30 ? 12 : 0 },
+      { value: 'throw', weight: dist < 70 ? 10 : 0 },
     ];
     const move = pickWeighted(this.rng, options);
     if (move) out[move] = true;

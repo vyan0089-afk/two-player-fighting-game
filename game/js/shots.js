@@ -33,26 +33,30 @@ function stageCover(game) {
   return 'cover';
 }
 
-/** Mid-fight: Raka's heavy smash lands on Sinta, sparks flying, hitstop frozen. */
+/** Mid-fight: Bara lands a 3-hit combo on Kilat — jab, jab, heavy — sparks flying, hitstop frozen. */
 function stageFight(game) {
+  game.pickFighters('bara', 'kilat');
   game.startMatch(false, true);
   game.beginFight();
   const [a, b] = game.fighters;
   a.hp = 78; a.displayHp = 78;
   b.hp = 64; b.displayHp = 64;
   game.timerFrames = 42 * 60;
+  let phase = 0;
   game.script = (frame) => {
     const i1 = emptyInput();
     const i2 = emptyInput();
     const dist = Math.abs(b.x - a.x);
     if (a.state === 'idle' || a.state === 'walk') {
-      if (dist > 110) i1.right = true;
-      else i1.heavy = true;
+      if (dist > 62) i1.right = true;
+      else if (phase === 0) { i1.jab = true; phase = 1; }
+      else if (phase === 1) { i1.jab = true; phase = 2; }
+      else if (phase === 2) { i1.heavy = true; phase = 3; }
     }
     if ((b.state === 'idle' || b.state === 'walk') && dist > 100) i2.left = true;
     return [i1, i2];
   };
-  for (let i = 0; i < 400 && game.hitstop <= 0; i += 1) game.step(null);
+  for (let i = 0; i < 500 && !(phase === 3 && game.hitstop > 0); i += 1) game.step(null);
   game.script = null;
   game.hitstop = 6;
   game.timerFrames = 42 * 60;

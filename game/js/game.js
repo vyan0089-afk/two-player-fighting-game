@@ -2,10 +2,11 @@
 // and hitstop. Two fighters share one screen; the first to two rounds takes
 // the match. A round ends by KO or by the 60-second timer.
 import { Fighter, STAGE_LEFT, STAGE_RIGHT } from './fighter.js';
-import { FIGHTER_DEFS } from './moves.js';
+import { FIGHTER_DEFS, ROSTER } from './moves.js';
 import { drawStage } from './stage.js';
 import { spawnSparks, spawnRing, spawnDust, spawnDamageNumber, stepParticles, drawParticles } from './particles.js';
-import { drawFighter, drawHUD, drawSpeaker } from './render.js';
+import { drawFighter, drawHUD, drawSpeaker, drawSelect, drawCombo } from './render.js';
+import { arcadeText } from './font.js';
 import { SoundBoard } from './audio.js';
 import { CpuBrain } from './ai.js';
 import { emptyInput } from './input.js';
@@ -43,7 +44,12 @@ export class Game {
     this.screenT = 0;
     this.roundWinner = null;
     this.matchWinner = null;
-    this.stats = { hits: 0, blocks: 0, projectiles: 0, roundsEnded: 0 };
+    this.stats = { hits: 0, blocks: 0, projectiles: 0, roundsEnded: 0, throws: 0, maxCombo: 0 };
+    // Combo state per attacker: {count, timer}. A hit lands inside the
+    // window (45 frames after the last one) and the chain grows; the timer
+    // running out, or the attacker getting hit, breaks it.
+    this.combos = [{ count: 0, timer: 0 }, { count: 0, timer: 0 }];
+    this.select = { p1: 0, p2: 1, p1Lock: false, p2Lock: false, vsCpu: false, cpuT: 0 };
     this.frozen = false; // screenshot staging: draw the same frame forever
   }
 
@@ -72,6 +78,7 @@ export class Game {
     this.hitstop = 0;
     this.shake = 0;
     this.timerFrames = ROUND_TIME * 60;
+    this.combos = [{ count: 0, timer: 0 }, { count: 0, timer: 0 }];
     this.screen = 'intro';
     this.screenT = 0;
     this.announce = { text: `ROUND ${this.round}`, sub: '', t: 0, dur: 70 };
@@ -107,6 +114,10 @@ export class Game {
       this.stepTitle(kb);
       return;
     }
+    if (this.screen === 'select') {
+      this.stepSelect(kb);
+      return;
+    }
     if (this.screen === 'intro') {
       if (this.screenT === 70) this.beginFight();
       this.idleFighters();
@@ -138,12 +149,64 @@ export class Game {
     this.stepFight(in1, in2);
   }
 
-  /** Title screen: ENTER starts 2 players, 1 starts vs CPU, D runs the demo. */
+  /** Title screen: ENTER opens the select screen for 2 players, 1 for vs CPU, D runs the demo. */
   stepTitle(kb) {
     if (!kb) return;
-    if (kb.menuHit('Enter')) { this.sounds.unlock(); this.startMatch(false, false); }
-    else if (kb.menuHit('Digit1')) { this.sounds.unlock(); this.startMatch(true, false); }
-    else if (kb.menuHit('KeyD')) { this.sounds.unlock(); this.startMatch(false, true); }
+    if (kb.menuHit('Enter')) { this.sounds.unlock(); this.openSelect(false); }
+    else if (kb.menuHit('Digit1')) { this.sounds.unlock(); this.openSelect(true); }
+    else if (kb.menuHit('KeyD')) {
+      this.sounds.unlock();
+      this.pickFighters(this.randomFighter(), this.randomFighter());
+      this.startMatch(false, true);
+    }
+  }
+
+  /** Open the character-select screen. */
+  openSelect(vsCpu) {
+    this.screen = 'select';
+    this.screenT = 0;
+    this.select = { p1: 0, p2: 1, p1Lock: false, p2Lock: false, vsCpu: !!vsCpu, cpuT: 0 };
+  }
+
+  /** One random roster pick, for the demo and the CPU's choice. */
+  randomFighter() {
+    return ROSTER[Math.floor(this.rng() * ROSTER.length)];
+  }
+
+  /** Rebuild the two fighters from roster ids, keeping their P1/P2 tags. */
+  pickFighters(idA, idB) {
+    this.fighters = [
+      new Fighter(FIGHTER_DEFS[idA], 300, 1),
+      new Fighter(FIGHTER_DEFS[idB], 660, -1),
+    ];
+    this.fighters[0].tag = 'P1';
+    this.fighters[1].tag = 'P2';
+  }
+
+  /** Select screen: P1 moves with A/D and locks with F; P2 with arrows and K. */
+  stepSelect(kb) {
+    if (!kb) return;
+    const s = this.select;
+    if (!s.p1Lock) {
+      if (kb.menuHit('KeyA')) s.p1 = (s.p1 + ROSTER.length - 1) % ROSTER.length;
+      else if (kb.menuHit('KeyD')) s.p1 = (s.p1 + 1) % ROSTER.length;
+      else if (kb.menuHit('KeyF')) { s.p1Lock = true; this.sounds.hit(false); }
+    }
+    if (!s.p2Lock && !s.vsCpu) {
+      if (kb.menuHit('ArrowLeft')) s.p2 = (s.p2 + ROSTER.length - 1) % ROSTER.length;
+      else if (kb.menuHit('ArrowRight')) s.p2 = (s.p2 + 1) % ROSTER.length;
+      else if (kb.menuHit('KeyK')) { s.p2Lock = true; this.sounds.hit(false); }
+    }
+    // Against the CPU, its cursor flickers across the roster, then locks.
+    if (s.vsCpu && s.p1Lock && !s.p2Lock) {
+      s.cpuT += 1;
+      if (s.cpuT % 6 === 0) s.p2 = Math.floor(this.rng() * ROSTER.length);
+      if (s.cpuT >= 36) { s.p2Lock = true; this.sounds.hit(false); }
+    }
+    if (s.p1Lock && s.p2Lock) {
+      this.pickFighters(ROSTER[s.p1], ROSTER[s.p2]);
+      this.startMatch(s.vsCpu, false);
+    }
   }
 
   /** Title and between-round poses: fighters idle, facing each other. */
@@ -179,6 +242,13 @@ export class Game {
   /** One fight frame: fighters, projectiles, hits, timer, round end. */
   stepFight(in1, in2) {
     const [a, b] = this.fighters;
+    // Combo windows tick down; an expired window breaks the chain.
+    for (const c of this.combos) {
+      if (c.timer > 0) {
+        c.timer -= 1;
+        if (c.timer === 0) c.count = 0;
+      }
+    }
     this.faceEachOther();
     a.step(in1, GROUND_Y);
     b.step(in2, GROUND_Y);
@@ -242,11 +312,13 @@ export class Game {
       const box = target.bodyBox(GROUND_Y);
       if (p.x > box.x - 8 && p.x < box.x + box.w + 8 && p.y > box.y && p.y < box.y + box.h) {
         const blocked = target.blocking && this.facesAttacker(target, p.owner);
+        const combo = this.registerHit(p.owner, target, blocked);
+        const hitMove = combo > 1 ? { ...p.move, damage: this.comboDamage(p.move.damage, combo) } : p.move;
         target.lastHitstun = p.move.hitstun;
         target.lastBlockstun = p.move.blockstun;
-        target.takeHit(p.move, p.owner, blocked);
+        target.takeHit(hitMove, p.owner, blocked);
         spawnSparks(this.particles, p.x, p.y, blocked ? 'block' : 'hit', this.rng);
-        spawnDamageNumber(this.particles, p.x, box.y - 8, blocked ? 'BLOCK' : `-${p.move.damage}`, blocked ? '#9fe4ff' : '#ffd23e');
+        spawnDamageNumber(this.particles, p.x, box.y - 8, blocked ? 'BLOCK' : `-${hitMove.damage}`, blocked ? '#9fe4ff' : '#ffd23e');
         if (blocked) { this.stats.blocks += 1; this.sounds.block(); this.hitstop = 2; }
         else {
           this.stats.hits += 1;
@@ -258,6 +330,30 @@ export class Game {
         this.projectiles.splice(i, 1);
       }
     }
+  }
+
+  /**
+   * Register an unblocked hit on the attacker's combo chain. Returns the
+   * new chain length: it grows when the defender is still reeling or the
+   * window is open, and restarts at 1 otherwise. Getting hit breaks your
+   * own chain. A blocked hit neither grows nor breaks a chain.
+   */
+  registerHit(attacker, defender, blocked) {
+    if (blocked) return 0;
+    const ai = this.fighters[0] === attacker ? 0 : 1;
+    const di = 1 - ai;
+    const c = this.combos[ai];
+    c.count = (defender.state === 'hitstun' || c.timer > 0) ? c.count + 1 : 1;
+    c.timer = 45;
+    this.combos[di].count = 0;
+    this.combos[di].timer = 0;
+    if (c.count > this.stats.maxCombo) this.stats.maxCombo = c.count;
+    return c.count;
+  }
+
+  /** Combo damage scaling: later hits in a chain deal less, down to 55%. */
+  comboDamage(base, count) {
+    return Math.max(1, Math.round(base * Math.max(0.55, 1 - 0.12 * (count - 1))));
   }
 
   /** One attacker's active frames against one defender's body. */
@@ -280,21 +376,29 @@ export class Game {
     const overlap = box.x < body.x + body.w && box.x + box.w > body.x && box.y < body.y + body.h && box.y + box.h > body.y;
     if (!overlap) return;
     attacker.attackHasHit = true;
-    const blocked = defender.blocking && this.facesAttacker(defender, attacker);
+    // A throw beats a block outright; every other move is blocked as usual.
+    const blocked = defender.blocking && this.facesAttacker(defender, attacker) && !move.unblockable;
     const contactX = defender.facing === 1 ? body.x : body.x + body.w;
+    const combo = this.registerHit(attacker, defender, blocked);
+    const hitMove = combo > 1 ? { ...move, damage: this.comboDamage(move.damage, combo) } : move;
     defender.lastHitstun = move.hitstun;
     defender.lastBlockstun = move.blockstun;
-    defender.takeHit(move, attacker, blocked);
+    defender.takeHit(hitMove, attacker, blocked);
+    if (attacker.attack === 'throw' && !blocked) {
+      this.stats.throws += 1;
+      this.shake = 4;
+      spawnDamageNumber(this.particles, contactX, box.y - 26, 'THROW!', '#ff9ad5');
+    }
     spawnSparks(this.particles, contactX, box.y + box.h * 0.4, blocked ? 'block' : 'hit', this.rng);
     spawnRing(this.particles, contactX, box.y + box.h * 0.4, blocked ? '#9fe4ff' : '#ffd23e', blocked ? 22 : 16 + move.damage * 2);
-    spawnDamageNumber(this.particles, contactX, box.y - 6, blocked ? 'BLOCK' : `-${move.damage}`, blocked ? '#9fe4ff' : '#ffd23e');
+    spawnDamageNumber(this.particles, contactX, box.y - 6, blocked ? 'BLOCK' : `-${hitMove.damage}`, blocked ? '#9fe4ff' : '#ffd23e');
     if (blocked) {
       this.stats.blocks += 1;
       this.sounds.block();
       this.hitstop = 2;
     } else {
       this.stats.hits += 1;
-      this.sounds.hit(attacker.attack === 'heavy');
+      this.sounds.hit(attacker.attack === 'heavy' || attacker.attack === 'throw');
       this.hitstop = move.hitstop;
       if (attacker.attack === 'heavy') this.shake = 7;
       attacker.meter = Math.min(100, attacker.meter + move.meterGain);
@@ -313,10 +417,10 @@ export class Game {
     const x = attacker.x + attacker.facing * (attacker.width / 2 + 14);
     this.projectiles.push({
       x, y,
-      vx: attacker.facing * (attacker.def.id === 'raka' ? 6.5 : 7.5),
+      vx: attacker.facing * attacker.def.projSpeed,
       owner: attacker,
       move,
-      color: attacker.def.id === 'raka' ? '#ff8a2a' : '#6fd8ff',
+      color: attacker.def.projColor,
       r: 11,
       life: 200,
     });
@@ -368,6 +472,11 @@ export class Game {
       ctx.translate((this.rng() - 0.5) * this.shake, (this.rng() - 0.5) * this.shake);
     }
     drawStage(ctx, this.frame);
+    if (this.screen === 'select') {
+      drawSelect(ctx, this, this.frame);
+      ctx.restore();
+      return;
+    }
     for (const p of this.projectiles) {
       const glow = ctx.createRadialGradient(p.x, p.y, 2, p.x, p.y, p.r + 10);
       glow.addColorStop(0, '#ffffff');
@@ -396,6 +505,7 @@ export class Game {
       return;
     }
     drawHUD(ctx, this);
+    drawCombo(ctx, this);
     if (this.screen === 'matchEnd') {
       ctx.fillStyle = 'rgba(10, 4, 20, 0.45)';
       ctx.fillRect(0, 0, 960, 540);
@@ -416,16 +526,17 @@ export class Game {
     ctx.save();
     ctx.translate(480, 210);
     ctx.scale(pop, pop);
-    ctx.font = 'bold 64px system-ui, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.lineWidth = 8;
-    ctx.strokeStyle = '#1a0f2e';
-    ctx.strokeText(a.text, 0, 0);
-    ctx.fillStyle = a.text === 'K.O.!' ? '#ff4040' : a.text === 'FIGHT!' ? '#ffd23e' : '#ffffff';
-    ctx.fillText(a.text, 0, 0);
+    const stops = a.text === 'K.O.!'
+      ? [[0, '#ffe08a'], [0.45, '#ff5a3c'], [1, '#c81e1e']]
+      : a.text === 'FIGHT!'
+        ? [[0, '#fff3a0'], [0.45, '#ffd23e'], [1, '#ff7a1f']]
+        : null;
+    arcadeText(ctx, a.text, 0, 0, 64, stops ? { stops } : {});
     if (a.sub) {
       ctx.font = 'bold 20px system-ui, sans-serif';
+      ctx.textAlign = 'center';
       ctx.lineWidth = 5;
+      ctx.strokeStyle = '#1a0f2e';
       ctx.strokeText(a.sub, 0, 34);
       ctx.fillStyle = '#ffffff';
       ctx.fillText(a.sub, 0, 34);
@@ -438,25 +549,17 @@ export class Game {
     ctx.fillStyle = 'rgba(10, 4, 20, 0.55)';
     ctx.fillRect(0, 0, 960, 540);
     ctx.textAlign = 'center';
-    ctx.font = 'bold 72px system-ui, sans-serif';
-    ctx.lineWidth = 10;
-    ctx.strokeStyle = '#1a0f2e';
-    ctx.strokeText('EMBER DUEL', 480, 120);
-    const grad = ctx.createLinearGradient(380, 70, 580, 120);
-    grad.addColorStop(0, '#ff7a2a');
-    grad.addColorStop(1, '#37c8f5');
-    ctx.fillStyle = grad;
-    ctx.fillText('EMBER DUEL', 480, 120);
+    arcadeText(ctx, 'EMBER DUEL', 480, 122, 78);
     ctx.font = 'bold 22px system-ui, sans-serif';
     ctx.fillStyle = '#ffffff';
-    ctx.fillText('RAKA the Ember Brawler  vs  SINTA the Frost Striker', 480, 158);
+    ctx.fillText('RAKA · SINTA · BARA · KILAT — four fighters, one bridge', 480, 158);
     ctx.font = '17px system-ui, sans-serif';
     ctx.fillStyle = '#ffd9a0';
     ctx.fillText('First to two rounds takes the match. Every move has its own reach and recovery — read your rival.', 480, 186);
 
     // Control cards, clear of the two posed fighters.
-    controlCard(ctx, 24, 396, 236, 118, 'PLAYER 1 — RAKA', ['A/D move · W jump · S block', 'F jab · G medium', 'H heavy · T fireball']);
-    controlCard(ctx, 700, 396, 236, 118, 'PLAYER 2 — SINTA', ['←/→ move · ↑ jump · ↓ block', 'K jab · L medium', "; heavy · ' ice shard"]);
+    controlCard(ctx, 24, 388, 236, 132, 'PLAYER 1', ['A/D move · W jump · S block', 'F jab · G medium', 'H heavy · T fireball', 'E throw']);
+    controlCard(ctx, 700, 388, 236, 132, 'PLAYER 2', ['←/→ move · ↑ jump · ↓ block', 'K jab · L medium', "; heavy · ' ice shard", '/ throw']);
     // Mode and music lines sit in the clear band above the fighters' heads
     // (their hair reaches y~287), not across them.
     ctx.font = 'bold 24px system-ui, sans-serif';
@@ -478,11 +581,11 @@ export class Game {
 Game.keys = {
   P1_KEYS: {
     left: 'KeyA', right: 'KeyD', jump: 'KeyW', block: 'KeyS',
-    jab: 'KeyF', medium: 'KeyG', heavy: 'KeyH', special: 'KeyT',
+    jab: 'KeyF', medium: 'KeyG', heavy: 'KeyH', special: 'KeyT', throw: 'KeyE',
   },
   P2_KEYS: {
     left: 'ArrowLeft', right: 'ArrowRight', jump: 'ArrowUp', block: 'ArrowDown',
-    jab: 'KeyK', medium: 'KeyL', heavy: 'Semicolon', special: 'Quote',
+    jab: 'KeyK', medium: 'KeyL', heavy: 'Semicolon', special: 'Quote', throw: 'Slash',
   },
 };
 
@@ -499,5 +602,5 @@ function controlCard(ctx, x, y, w, h, title, lines) {
   ctx.fillText(title, x + w / 2, y + 24);
   ctx.font = '14px system-ui, sans-serif';
   ctx.fillStyle = '#ffffff';
-  lines.forEach((line, i) => ctx.fillText(line, x + w / 2, y + 50 + i * 22));
+  lines.forEach((line, i) => ctx.fillText(line, x + w / 2, y + 48 + i * 21));
 }
