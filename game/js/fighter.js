@@ -107,7 +107,7 @@ export class Fighter {
     }
   }
 
-  /** Advance one frame from a held input: {left, right, jump, block, jab, medium, heavy, special}. */
+  /** Advance one frame from a held input: {left, right, jump, block, jab, medium, heavy, special, throw}. */
   step(input, groundY) {
     this.stateT += 1;
     if (this.hp > this.displayHp) this.displayHp = this.hp;
@@ -171,6 +171,7 @@ export class Fighter {
           else if (input.medium) this.startAttack('medium');
           else if (input.heavy) this.startAttack('heavy');
           else if (input.special) this.startAttack('special');
+          else if (input.throw) this.startAttack('throw');
         }
         if (this.state === 'jump' && input.jab && !this.attack) {
           this.startAttack('jumpKick');

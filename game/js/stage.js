@@ -35,7 +35,19 @@ for (let i = 0; i < 34; i += 1) {
   });
 }
 
-// Slow clouds crossing the dusk sky.
+// Spectators crowding the far side of the bridge: dark silhouettes
+// bobbing on the far embankment, a few with raised arms.
+const crowd = [];
+for (let i = 0; i < 30; i += 1) {
+  crowd.push({
+    x: 30 + rng() * 900,
+    row: i % 2,
+    r: 7 + rng() * 3,
+    phase: rng() * Math.PI * 2,
+    arm: rng() < 0.22,
+    shade: ['#1c0b33', '#241040', '#2c1440'][i % 3],
+  });
+}
 const clouds = [
   { x: 120, y: 74, s: 1.1, speed: 0.06 },
   { x: 520, y: 46, s: 0.8, speed: 0.04 },
@@ -52,12 +64,13 @@ const lanterns = [
 
 /** Draw the whole stage behind the fighters, plus everything that moves. */
 export function drawStage(ctx, t) {
-  // Dusk sky.
+  // Dusk sky: a hot, saturated arcade sunset — deep violet, magenta,
+  // blazing orange at the horizon.
   const sky = ctx.createLinearGradient(0, 0, 0, 460);
-  sky.addColorStop(0, '#241040');
-  sky.addColorStop(0.55, '#57204e');
-  sky.addColorStop(0.82, '#c65a2e');
-  sky.addColorStop(1, '#ff8a3c');
+  sky.addColorStop(0, '#1c0b3d');
+  sky.addColorStop(0.45, '#6e1f5e');
+  sky.addColorStop(0.75, '#e04a1f');
+  sky.addColorStop(1, '#ffb347');
   ctx.fillStyle = sky;
   ctx.fillRect(0, 0, 960, 460);
 
@@ -76,15 +89,15 @@ export function drawStage(ctx, t) {
     ctx.fill();
   }
 
-  // Low sun and its glow.
-  const glow = ctx.createRadialGradient(700, 330, 8, 700, 330, 150);
-  glow.addColorStop(0, 'rgba(255, 214, 120, 0.9)');
+  // Low sun and its glow, bigger and hotter than the dusk it sets in.
+  const glow = ctx.createRadialGradient(700, 330, 8, 700, 330, 190);
+  glow.addColorStop(0, 'rgba(255, 214, 120, 0.95)');
   glow.addColorStop(1, 'rgba(255, 214, 120, 0)');
   ctx.fillStyle = glow;
-  ctx.fillRect(540, 170, 320, 320);
+  ctx.fillRect(500, 140, 400, 400);
   ctx.fillStyle = '#ffd678';
   ctx.beginPath();
-  ctx.arc(700, 330, 46, 0, Math.PI * 2);
+  ctx.arc(700, 330, 58, 0, Math.PI * 2);
   ctx.fill();
   // A thin cloud crossing the sun's face.
   ctx.fillStyle = 'rgba(232, 138, 122, 0.35)';
@@ -92,8 +105,8 @@ export function drawStage(ctx, t) {
   ctx.ellipse(700 + Math.sin(t * 0.004) * 8, 322, 70, 9, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  // Distant mountain ridges.
-  ctx.fillStyle = '#3a1c50';
+  // Distant mountain ridges, warmed by the sunset.
+  ctx.fillStyle = '#452052';
   ctx.beginPath();
   ctx.moveTo(0, 380);
   ctx.lineTo(140, 268);
@@ -105,7 +118,7 @@ export function drawStage(ctx, t) {
   ctx.lineTo(0, 460);
   ctx.closePath();
   ctx.fill();
-  ctx.fillStyle = '#2c1440';
+  ctx.fillStyle = '#33184a';
   ctx.beginPath();
   ctx.moveTo(0, 410);
   ctx.lineTo(220, 330);
@@ -117,6 +130,76 @@ export function drawStage(ctx, t) {
   ctx.lineTo(0, 460);
   ctx.closePath();
   ctx.fill();
+
+  // The far embankment, then the crowd packed along it: silhouettes
+  // bobbing and cheering behind the bridge, a few arms in the air.
+  ctx.fillStyle = '#1c0b33';
+  ctx.fillRect(0, 380, 960, 24);
+  ctx.fillStyle = 'rgba(255, 150, 80, 0.25)';
+  ctx.fillRect(0, 380, 960, 2);
+  for (const c of crowd) {
+    const baseY = c.row === 0 ? 384 : 396;
+    const bob = Math.sin(t * 0.05 + c.phase) * 2;
+    const cy = baseY + bob;
+    ctx.fillStyle = c.shade;
+    ctx.beginPath();
+    ctx.arc(c.x, cy - 14, c.r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.ellipse(c.x, cy + 2, c.r + 6, 10, 0, 0, Math.PI * 2);
+    ctx.fill();
+    if (c.arm) {
+      ctx.strokeStyle = c.shade;
+      ctx.lineWidth = 4;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(c.x + c.r * 0.6, cy - 2);
+      ctx.lineTo(c.x + c.r + 8, cy - 20 + Math.sin(t * 0.09 + c.phase) * 4);
+      ctx.stroke();
+    }
+  }
+
+  // Market stalls at the far edges: striped awnings, a counter of goods
+  // and a hanging lantern each, drawn before the bamboo so the stalks
+  // stand in front of them.
+  for (const sx of [6, 842]) {
+    const w = 112;
+    // Striped awning.
+    for (let s = 0; s < 5; s += 1) {
+      ctx.fillStyle = s % 2 === 0 ? '#c23a2e' : '#ffe9c4';
+      ctx.beginPath();
+      ctx.moveTo(sx + (s * w) / 5, 296);
+      ctx.lineTo(sx + ((s + 1) * w) / 5, 296);
+      ctx.lineTo(sx + ((s + 1) * w) / 5 - 6, 326);
+      ctx.lineTo(sx + (s * w) / 5 - 6, 326);
+      ctx.closePath();
+      ctx.fill();
+    }
+    // Counter and goods.
+    ctx.fillStyle = '#4a2c17';
+    ctx.fillRect(sx + 8, 360, w - 16, 32);
+    ctx.fillStyle = '#6a4a28';
+    ctx.fillRect(sx + 8, 360, w - 16, 5);
+    const goods = ['#ff7a2a', '#7ae08a', '#ffd23e', '#ff5a7a', '#9fe4ff'];
+    for (let g = 0; g < 5; g += 1) {
+      ctx.fillStyle = goods[g];
+      ctx.beginPath();
+      ctx.arc(sx + 20 + g * 18, 356, 4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    // A small lantern hanging under the awning.
+    const lg = ctx.createRadialGradient(sx + w / 2, 340, 2, sx + w / 2, 340, 22);
+    lg.addColorStop(0, 'rgba(255, 180, 80, 0.55)');
+    lg.addColorStop(1, 'rgba(255, 180, 80, 0)');
+    ctx.fillStyle = lg;
+    ctx.beginPath();
+    ctx.arc(sx + w / 2, 340, 22, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#ffb347';
+    ctx.beginPath();
+    ctx.ellipse(sx + w / 2, 340, 7, 9, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
 
   // The river below the bridge: dark water, a shimmering sun path, flow lines.
   const water = ctx.createLinearGradient(0, 396, 0, 452);
@@ -211,9 +294,9 @@ export function drawStage(ctx, t) {
     const flick = 0.8 + 0.2 * Math.sin(t * 0.13 + i * 2.1);
     const topY = 30 + (L.drop - 30) * 0.5;
     const cy = 30 + L.drop;
-    // Warm glow.
+    // Warm glow, brighter now that the sunset runs hotter.
     const lg = ctx.createRadialGradient(L.x, cy, 4, L.x, cy, 46);
-    lg.addColorStop(0, `rgba(255, 180, 80, ${0.5 * flick})`);
+    lg.addColorStop(0, `rgba(255, 180, 80, ${0.62 * flick})`);
     lg.addColorStop(1, 'rgba(255, 180, 80, 0)');
     ctx.fillStyle = lg;
     ctx.beginPath();
@@ -265,7 +348,7 @@ export function drawStage(ctx, t) {
   // Warm lantern light pooling on the planks.
   for (const L of lanterns) {
     const lg = ctx.createRadialGradient(L.x, 470, 4, L.x, 470, 90);
-    lg.addColorStop(0, 'rgba(255, 170, 70, 0.10)');
+    lg.addColorStop(0, 'rgba(255, 170, 70, 0.13)');
     lg.addColorStop(1, 'rgba(255, 170, 70, 0)');
     ctx.fillStyle = lg;
     ctx.fillRect(L.x - 90, 452, 180, 88);
